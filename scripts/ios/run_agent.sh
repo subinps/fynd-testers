@@ -58,23 +58,23 @@ PROMPT="Read $BRIEF and personas.json, then do the mission until the final repor
 if [ "$AGENT_CLI" = codex ]; then
   # Codex CLI (model codex:<model>): the same commands and files, through scripts/codex_agent.py.
   # The tools drive the simulator (xcrun simctl, axe), so they run outside Codex's sandbox, by full path.
-  python3 scripts/codex_agent.py --model "${CODEX_MODEL:-}" --max-turns 400 --allowed "$ALLOWED" \
+  python3 scripts/codex_agent.py --model "${CODEX_MODEL:-}" --max-turns 600 --allowed "$ALLOWED" \
     --events results/agent-events.jsonl --prompt "$PROMPT" \
     > results/agent-output.json 2> results/agent-errors.txt
 elif [ "$AGENT_CLI" = gemini ]; then
   # Gemini CLI (model gemini:<model>): the same commands and files, through scripts/gemini_agent.py.
-  python3 scripts/gemini_agent.py --model "${GEMINI_MODEL:-}" --max-turns 400 --allowed "$ALLOWED" \
+  python3 scripts/gemini_agent.py --model "${GEMINI_MODEL:-}" --max-turns 600 --allowed "$ALLOWED" \
     --events results/agent-events.jsonl --prompt "$PROMPT" \
     > results/agent-output.json 2> results/agent-errors.txt
 elif [ "$AGENT_CLI" = opencode ]; then
   # OpenCode (model opencode:<provider>/<model>): the same commands and files, through scripts/opencode_agent.py.
-  python3 scripts/opencode_agent.py --model "$OPENCODE_MODEL" --max-turns 400 --allowed "$ALLOWED" \
+  python3 scripts/opencode_agent.py --model "$OPENCODE_MODEL" --max-turns 600 --allowed "$ALLOWED" \
     --events results/agent-events.jsonl --prompt "$PROMPT" \
     > results/agent-output.json 2> results/agent-errors.txt
 else
   # shellcheck disable=SC2086  # BUDGET_ARGS is two words or none
   claude -p "$PROMPT" \
-    --model "${MODEL:-sonnet}" --max-turns 400 $BUDGET_ARGS --output-format json \
+    --model "${MODEL:-sonnet}" --max-turns 600 $BUDGET_ARGS --output-format json \
     --tools "$AGENT_TOOLS" --system-prompt "$AGENT_SYSTEM_PROMPT" --allowedTools "$ALLOWED" \
     > results/agent-output.json 2> results/agent-errors.txt
 fi

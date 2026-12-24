@@ -52,6 +52,19 @@ Web (the site in the phone's browser)
    name, touch targets under 48 dp / 44 pt), look at those controls on the screenshot. Report
    each kind once, with the screens where you saw it: minor, unless it stops a task.
 
+
+## Report checkpointing (mandatory, overrides "final report at the end")
+Your session can be cut off by a turn cap or timeout at any moment, and a report
+written only at the end is lost. So:
+1. FIRST, before testing, create `results/<persona>/report.md` with the summary
+   skeleton and `results/<persona>/findings.json` as `{"score": 0, "issues": []}`.
+2. After EACH checklist item, append that item's verdict (done/blocked/not found),
+   findings with screenshot numbers, and update findings.json and the score.
+3. Reserve your last 30 turns for the final summary only. If you estimate fewer
+   than 40 turns remain, stop testing, finalise the report, and end.
+4. Stuck rule: if the same screen or form fails 3 attempts, record it as a finding,
+   abandon that form, and move to the next item. Never loop on one form.
+
 ## Final report
 Write both files with the Write tool (writing through the shell is blocked).
 1. `results/<persona>/report.md`
