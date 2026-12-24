@@ -96,7 +96,7 @@ class OpenCodeAgent(unittest.TestCase):
     def run_agent(self, scenario=FINISHED, max_turns=400, model="openrouter/vendor/model-test", **env):
         (self.tmp / "scenario").write_text(scenario)
         clean = {k: v for k, v in os.environ.items()
-                 if not k.startswith(("OPENAI_", "CODEX_", "ANTHROPIC_", "CLAUDE_", "LLM_", "GITHUB_", "OPENCODE_",
+                 if not k.startswith(("OPENAI_", "CODEX_", "ANTHROPIC_", "CLAUDE_", "LLM_", "CUSTOM_", "GITHUB_", "OPENCODE_",
                                       "XDG_"))}
         full = {**clean, "FAKE_DIR": str(self.tmp), "PATH": f"{self.tmp}:{os.environ['PATH']}", **env}
         events = self.tmp / "events.jsonl"
@@ -290,6 +290,38 @@ class OpenCodeAgent(unittest.TestCase):
         self.assertIn(f"{work}/results/<persona>/", agent["system"])
         self.assertIn("adb logcat -d -t 40", agent["system"])   # Android: adb is allowed
 
+    def test_a_custom_openai_compatible_endpoint(self):
+        out, _ = self.run_agent(model="custom/vendor/model-x",
+                                CUSTOM_API_URL="https://api.example.com/v1/chat/completions",
+                                CUSTOM_API_KEY="sk-custom", LLM_API_KEY="sk-other-provider",
+                                LLM_BASE_URL="https://public.example.com/v1")
+        self.assertEqual(out.returncode, 0, out.stderr)
+        seen = self.seen()
+        self.assertEqual(seen["argv"][seen["argv"].index("--model") + 1], "custom/vendor/model-x")
+        # only the custom key, in a file: the other provider's key never reaches this endpoint
+        self.assertEqual(seen["key"], "sk-custom")
+        provider = seen["config"]["providers"]["custom"]
+        self.assertEqual(provider["package"], "@opencode/ai/providers/openai-compatible")
+        self.assertEqual(provider["settings"], {"baseURL": "https://api.example.com/v1",
+                                                "apiKey": "{file:" + seen["key_file"] + "}"})
+        self.assertEqual(provider["models"]["vendor/model-x"]["capabilities"],
+                         {"tools": True, "input": ["text", "image"], "output": ["text"]})
+        for name in ("CUSTOM_API_KEY", "CUSTOM_API_URL", "LLM_API_KEY", "LLM_BASE_URL"):
+            self.assertNotIn(name, seen["env"])
+        self.assertNotIn("sk-custom", json.dumps(seen["env"]))
+        self.assertNotIn("sk-other-provider", json.dumps(seen["env"]))
+
+    def test_a_custom_endpoint_without_its_url_or_key_stops(self):
+        out, _ = self.run_agent(model="custom/model-x", CUSTOM_API_KEY="sk-custom")
+        self.assertNotEqual(out.returncode, 0)
+        self.assertIn("CUSTOM_API_URL", out.stderr)
+        self.assertFalse((self.tmp / "seen.json").exists())
+        out, _ = self.run_agent(model="custom/model-x", CUSTOM_API_URL="https://api.example.com/v1",
+                                GITHUB_ACTIONS="true")
+        self.assertNotEqual(out.returncode, 0)
+        self.assertIn("CUSTOM_API_KEY", out.stderr)
+        self.assertFalse((self.tmp / "seen.json").exists())
+
     def test_a_local_run_keeps_the_opencode_sign_in(self):
         mine = str(self.tmp / "my-data")
         out, _ = self.run_agent(XDG_DATA_HOME=mine)
@@ -447,7 +479,7 @@ class OpenCodeAgent(unittest.TestCase):
 
 def source(**env):
     clean = {k: v for k, v in os.environ.items()
-             if not k.startswith(("ANTHROPIC_", "CLAUDE_CODE_", "LLM_", "OPENAI_", "CODEX_", "AGENT_", "OPENCODE_",
+             if not k.startswith(("ANTHROPIC_", "CLAUDE_CODE_", "LLM_", "CUSTOM_", "OPENAI_", "CODEX_", "AGENT_", "OPENCODE_",
                                   "GITHUB_")) and k != "MODEL"}
     script = (f'source "{ROOT / "scripts/llm_env.sh"}" || exit 3; '
               'echo "AGENT_CLI=${AGENT_CLI-}"; echo "OPENCODE_MODEL=${OPENCODE_MODEL-<unset>}"; '
@@ -492,6 +524,26 @@ class ModelInput(unittest.TestCase):
         self.assertEqual(out.returncode, 3)
         self.assertIn("llm_base_url", out.stderr)
 
+    def test_custom_endpoint_uses_its_own_secrets(self):
+        out, v = source(MODEL="opencode:custom/vendor/model-x", CUSTOM_API_URL="https://api.example.com/v1",
+                        CUSTOM_API_KEY="sk-custom", GITHUB_ACTIONS="true")
+        self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertEqual((v["AGENT_CLI"], v["OPENCODE_MODEL"]), ("opencode", "custom/vendor/model-x"))
+        self.assertNotIn("api.example.com", out.stdout)   # the secret URL is not printed
+        # a public endpoint may ride in llm_base_url instead, the key still comes from its secret
+        out, _ = source(MODEL="opencode:custom/model-x", LLM_BASE_URL="https://api.example.com/v1",
+                        CUSTOM_API_KEY="sk-custom", GITHUB_ACTIONS="true")
+        self.assertEqual(out.returncode, 0, out.stderr)
+
+    def test_custom_endpoint_without_its_secrets_stops(self):
+        out, _ = source(MODEL="opencode:custom/model-x", CUSTOM_API_KEY="sk-custom", GITHUB_ACTIONS="true")
+        self.assertEqual(out.returncode, 3)
+        self.assertIn("CUSTOM_API_URL", out.stderr)
+        out, _ = source(MODEL="opencode:custom/model-x", CUSTOM_API_URL="https://api.example.com/v1",
+                        GITHUB_ACTIONS="true")
+        self.assertEqual(out.returncode, 3)
+        self.assertIn("CUSTOM_API_KEY", out.stderr)
+
     def test_android_runs_opencode_with_the_same_allowed_list(self):
         call = ANDROID[ANDROID.index("agent_run() {"):ANDROID.index("# The map maker's agent")]
         self.assertIn('python3 scripts/opencode_agent.py --model "$OPENCODE_MODEL" --max-turns "$2"', call)
@@ -519,7 +571,7 @@ class ModelInput(unittest.TestCase):
             (bin_dir / "opencode").chmod(0o755)
             (tmp / "scenario").write_text(FINISHED)
             clean = {k: v for k, v in os.environ.items()
-                     if not k.startswith(("OPENCODE_", "OPENAI_", "CODEX_", "GEMINI_", "ANTHROPIC_", "CLAUDE_", "LLM_",
+                     if not k.startswith(("OPENCODE_", "OPENAI_", "CODEX_", "GEMINI_", "ANTHROPIC_", "CLAUDE_", "LLM_", "CUSTOM_",
                                           "GITHUB_", "AGENT_")) and k not in ("MODEL", "TEST_ACCOUNT")}
             env = {**clean, "PATH": f"{bin_dir}:{os.environ['PATH']}", "FAKE_DIR": str(tmp),
                    "MODEL": "opencode:openrouter/vendor/m", "LLM_API_KEY": "sk-web", "WEB_URL": "http://127.0.0.1:1/",
@@ -571,7 +623,7 @@ class ModelInput(unittest.TestCase):
             (bin_dir / "opencode").chmod(0o755)
             (tmp / "scenario").write_text(FINISHED)
             clean = {k: v for k, v in os.environ.items()
-                     if not k.startswith(("OPENCODE_", "OPENAI_", "CODEX_", "GEMINI_", "ANTHROPIC_", "CLAUDE_", "LLM_",
+                     if not k.startswith(("OPENCODE_", "OPENAI_", "CODEX_", "GEMINI_", "ANTHROPIC_", "CLAUDE_", "LLM_", "CUSTOM_",
                                           "GITHUB_", "AGENT_")) and k not in ("MODEL", "TEST_ACCOUNT")}
             env = {**clean, "PATH": f"{bin_dir}:{os.environ['PATH']}", "FAKE_DIR": str(tmp),
                    "MODEL": "opencode:openrouter/vendor/m", "LLM_API_KEY": "sk-ios", "UDID": "SIM-1",
@@ -614,6 +666,13 @@ class ModelInput(unittest.TestCase):
         versions = {re.search(r"OPENCODE_VERSION: (\d+\.\d+\.\d+)\n", step).group(1) for step in steps}
         self.assertEqual(len(versions), 1, "every job runs the same OpenCode")
         self.assertIn("LLM_API_KEY: ${{ (inputs.replay_traces == '' || inputs.repair != '') && secrets.LLM_API_KEY", wf)
+        # the custom endpoint's URL and key reach only its own runs, on every platform
+        for name in ("CUSTOM_API_URL", "CUSTOM_API_KEY"):
+            lines = [line for line in wf.splitlines() if line.strip().startswith(name + ":")]
+            self.assertEqual(len(lines), 3, name)
+            for line in lines:
+                self.assertIn("startsWith(inputs.model, 'opencode:custom/')", line)
+                self.assertIn(f"secrets.{name}", line)
 
 
 class Repair(unittest.TestCase):

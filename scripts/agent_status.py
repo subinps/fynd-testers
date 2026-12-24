@@ -137,6 +137,8 @@ def secret_name():
         return "LLM_API_KEY" if os.environ.get("LLM_BASE_URL") else "OPENAI_API_KEY"
     if os.environ.get("AGENT_CLI") == "gemini":
         return "GEMINI_API_KEY"
+    if os.environ.get("MODEL", "").startswith("opencode:custom/"):
+        return "CUSTOM_API_KEY"
     if os.environ.get("LLM_BASE_URL") or os.environ.get("AGENT_CLI") == "opencode":
         return "LLM_API_KEY"
     if os.environ.get("ANTHROPIC_API_KEY"):

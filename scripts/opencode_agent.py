@@ -21,8 +21,13 @@ deny of everything, and OpenCode uses the last rule that matches:
 - Read() entries are the only files the read tool opens, Write()/Edit() the only folders it writes.
   The repository path must be plain (no space, quote or glob character), or the rules could not match.
 - Commands get no variable named like a key, a token or a secret (the list of scripts/codex_agent.py).
-  The provider key (LLM_API_KEY) never goes in an environment: OpenCode reads it from a file in its
-  throwaway folder, which the read tool cannot open and no allowed command can copy.
+  The provider key (LLM_API_KEY, or CUSTOM_API_KEY for the custom provider) never goes in an
+  environment: OpenCode reads it from a file in its throwaway folder, which the read tool cannot
+  open and no allowed command can copy.
+- Model custom/<model> is any OpenAI-compatible endpoint: CUSTOM_API_URL is its base URL (the
+  llm_base_url input may carry a public one instead) and CUSTOM_API_KEY its key. The LLM_API_KEY
+  of another provider is never sent to that endpoint, and the endpoint URL stays out of the
+  commands' environment too.
 - OpenCode runs with a private server (--standalone), a throwaway config holding only this agent, and
   no project config, CLAUDE.md, AGENTS.md of Claude Code's folders, MCP server, plugin or update. With
   a key, its data, state and cache folders are throwaway too. Without one (a local run), it keeps the
@@ -56,6 +61,7 @@ from codex_agent import NOT_FOR_COMMANDS, _drain, _signal, grants   # noqa: E402
 ROOT = Path(__file__).resolve().parent.parent
 AGENT = "tester"
 NOT_FOR_OPENCODE = ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN", "LLM_API_KEY",
+                    "CUSTOM_API_KEY", "CUSTOM_API_URL", "LLM_BASE_URL",
                     "GITHUB_TOKEN", "OPENAI_API_KEY", "CODEX_API_KEY", "ARTIFACT_PASSPHRASE")
 REFUSED = (">", "<", "$", "`")   # redirections, variables, command substitution: see the docstring
 TRAVERSAL = ("..", "../*", "*/..", "*/../*")   # parent-directory traversal under allowed read/edit globs
@@ -91,7 +97,7 @@ def permissions(commands, reads, writes):
     return rules
 
 
-def config(system, rules, provider=None, key_file=None):
+def config(system, rules, provider=None, key_file=None, base_url=None, model_name=None):
     """OpenCode's config: one agent, and the provider key read from a file when there is one."""
     cfg = {
         "$schema": "https://opencode.ai/config.json",
@@ -100,12 +106,39 @@ def config(system, rules, provider=None, key_file=None):
         "agents": {AGENT: {"description": "Mobile QA tester", "mode": "primary", "system": system,
                            "permissions": rules}},
     }
-    if key_file:
+    if provider == "custom":
+        settings = {"baseURL": base_url}
+        if key_file:
+            settings["apiKey"] = "{file:" + str(key_file) + "}"
+        cfg["providers"] = {provider: {
+            "name": "Custom",
+            "package": "@opencode/ai/providers/openai-compatible",
+            "settings": settings,
+            # the tester reads screenshots and calls tools: a model without either is blind or stuck
+            "models": {model_name: {"name": model_name,
+                                    "capabilities": {"tools": True, "input": ["text", "image"],
+                                                     "output": ["text"]}}},
+        }}
+    elif key_file:
         settings = {"apiKey": "{file:" + str(key_file) + "}"}
         if provider == "cloudflare-workers-ai":
             settings["accountId"] = "fff21a8de856ee5c642c84533d692156"
         cfg["providers"] = {provider: {"settings": settings}}
     return cfg
+
+
+def custom_base_url(raw):
+    """The base URL of a custom OpenAI-compatible endpoint, or a refusal naming the secret to set."""
+    url = (raw or "").strip()
+    if not url:
+        raise SystemExit("opencode_agent: model custom/<model> needs the CUSTOM_API_URL secret "
+                         "(the base URL of an OpenAI-compatible endpoint, for example https://api.example.com/v1)")
+    if not re.match(r"https?://\S+$", url):
+        raise SystemExit("opencode_agent: CUSTOM_API_URL must be an http:// or https:// base URL with no spaces")
+    url = url.rstrip("/")
+    if url.endswith("/chat/completions"):   # the client adds it: keep only the base
+        url = url[:-len("/chat/completions")].rstrip("/")
+    return url
 
 
 def summary(events, model, stopped, code, errors, seconds):
@@ -173,7 +206,15 @@ def run(args, out=sys.stdout):
     provider, _, name = args.model.partition("/")
     if not provider or not name:
         raise SystemExit(f"opencode_agent: the model is provider/model, for example opencode-go/kimi-k3, not '{args.model}'")
-    key = os.environ.get("LLM_API_KEY") or ""
+    if provider == "custom":
+        # only the custom key goes to a custom endpoint, never another provider's LLM_API_KEY
+        key = os.environ.get("CUSTOM_API_KEY") or ""
+        base_url = custom_base_url(os.environ.get("CUSTOM_API_URL") or os.environ.get("LLM_BASE_URL"))
+        if not key and os.environ.get("GITHUB_ACTIONS") == "true":
+            raise SystemExit("opencode_agent: model custom/<model> needs the CUSTOM_API_KEY secret")
+    else:
+        key = os.environ.get("LLM_API_KEY") or ""
+        base_url = None
     root = Path.cwd().resolve()
     if re.search(r"[\s\"'*?\[\]{}\\$`<>]", str(root)):
         raise SystemExit(f"opencode_agent: run it from a repository path with no space, quote or glob character "
@@ -199,7 +240,8 @@ def run(args, out=sys.stdout):
             key_file.write_text(key, encoding="utf-8")
         rules = permissions(commands, reads, writes)
         cfg_file = home / "opencode.json"
-        cfg_file.write_text(json.dumps(config((system + "\n\n" + note).strip(), rules, provider, key_file), indent=1),
+        cfg_file.write_text(json.dumps(config((system + "\n\n" + note).strip(), rules, provider, key_file,
+                                              base_url, name), indent=1),
                             encoding="utf-8")
         # OpenCode passes its environment to the commands: what it never gets, they cannot get either
         env = {k: v for k, v in os.environ.items()
@@ -208,7 +250,7 @@ def run(args, out=sys.stdout):
         env.update(OPENCODE_CONFIG=str(cfg_file), XDG_CONFIG_HOME=str(home / "config"),
                    OPENCODE_DISABLE_PROJECT_CONFIG="1", OPENCODE_DISABLE_CLAUDE_CODE="1",
                    OPENCODE_DISABLE_AUTOUPDATE="1")
-        if key:   # with no key, a local run keeps the user's sign-in, which lives in the data folder
+        if key or provider == "custom":   # with no key, a local run keeps the user's sign-in, in the data folder
             for folder in ("DATA", "STATE", "CACHE"):
                 env[f"XDG_{folder}_HOME"] = str(home / folder.lower())
         cmd = [opencode, "run", "--standalone", "--archived", "--format", "json", "--agent", AGENT,

@@ -81,6 +81,8 @@ case "${MODEL:-}" in
     return 0 ;;
   # model opencode:<provider>/<model>: OpenCode runs the testers (scripts/opencode_agent.py, with the
   # same command list as Claude), on the LLM_API_KEY secret. A local run with no key uses your OpenCode sign-in.
+  # model opencode:custom/<model>: any OpenAI-compatible endpoint, on the CUSTOM_API_URL and
+  # CUSTOM_API_KEY secrets, so the LLM_API_KEY secret of another provider is never sent to it.
   opencode | opencode:*)
     AGENT_CLI=opencode
     OPENCODE_MODEL=${MODEL#opencode}; OPENCODE_MODEL=${OPENCODE_MODEL#:}
@@ -91,8 +93,26 @@ case "${MODEL:-}" in
       *) echo "model ${MODEL} runs OpenCode: write opencode:<provider>/<model>, for example opencode:openrouter/<model>" >&2
          return 1 ;;
     esac
+    case "$OPENCODE_MODEL" in
+      custom/*)
+        # llm_base_url may carry a public endpoint instead of the secret; the key stays CUSTOM_API_KEY
+        if [ -z "${CUSTOM_API_URL:-}" ] && [ -n "${LLM_BASE_URL:-}" ]; then
+          CUSTOM_API_URL=$LLM_BASE_URL
+          export CUSTOM_API_URL
+        fi
+        if [ -z "${CUSTOM_API_URL:-}" ]; then
+          echo "model ${MODEL} runs a custom OpenAI-compatible endpoint, but the CUSTOM_API_URL secret is empty" >&2
+          return 1
+        fi
+        if [ -z "${CUSTOM_API_KEY:-}" ] && [ "${GITHUB_ACTIONS:-}" = true ]; then
+          echo "model ${MODEL} runs a custom OpenAI-compatible endpoint, but the CUSTOM_API_KEY secret is empty" >&2
+          return 1
+        fi
+        echo "Agent: OpenCode, model ${OPENCODE_MODEL} through the custom endpoint"
+        return 0 ;;
+    esac
     if [ -n "${LLM_BASE_URL:-}" ]; then
-      echo "model ${MODEL} runs OpenCode: leave llm_base_url empty" >&2
+      echo "model ${MODEL} runs OpenCode: leave llm_base_url empty, or use opencode:custom/<model> for a custom endpoint" >&2
       return 1
     fi
     if [ -z "${LLM_API_KEY:-}" ] && [ "${GITHUB_ACTIONS:-}" = true ]; then

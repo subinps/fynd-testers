@@ -134,6 +134,26 @@ The workflow installs OpenCode 2.6.4 from its GitHub release and checks its SHA-
 
 For a local run with your OpenCode sign-in, leave `LLM_API_KEY` empty: OpenCode keeps its own data folder, where the sign-in lives, and only its config is replaced.
 
+### A custom OpenAI-compatible endpoint
+
+With `-f model=opencode:custom/<model>` the testers run on any endpoint that speaks the OpenAI Chat Completions format, for example NVIDIA NIM, a gateway you run, or your own Ollama or vLLM server behind a tunnel. The URL and the key are their own secrets, so a key already in `LLM_API_KEY` for another provider is neither overwritten nor sent to this endpoint:
+
+1. Add the base URL and the key as secrets. Each command prompts for its value, so neither lands in your shell history or in the public workflow inputs:
+
+```bash
+gh secret set CUSTOM_API_URL
+gh secret set CUSTOM_API_KEY
+```
+
+2. Run one persona first and leave `llm_base_url` empty:
+
+```bash
+gh workflow run agent-testers.yml -f model=opencode:custom/<a model with image input and tools> \
+  -f android_personas=anna -f ios_personas=none
+```
+
+`CUSTOM_API_URL` is the base URL the provider documents, usually ending in `/v1`. A full `.../chat/completions` address also works: the client adds that path itself, so it is stripped before use. The model name after `custom/` is sent exactly as written, and it must take images and call tools, or the agent cannot see the screen or act on it. A public endpoint may instead go in the `llm_base_url` input with the same `opencode:custom/<model>`, but then the URL is visible in the run inputs of a public repo, and the key still comes from `CUSTOM_API_KEY`.
+
 ## 3. Spend less with any model
 
 ### Where the money goes
