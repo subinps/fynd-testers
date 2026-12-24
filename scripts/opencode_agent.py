@@ -101,7 +101,10 @@ def config(system, rules, provider=None, key_file=None):
                            "permissions": rules}},
     }
     if key_file:
-        cfg["providers"] = {provider: {"settings": {"apiKey": "{file:" + str(key_file) + "}"}}}
+        settings = {"apiKey": "{file:" + str(key_file) + "}"}
+        if provider == "cloudflare-workers-ai":
+            settings["accountId"] = "fff21a8de856ee5c642c84533d692156"
+        cfg["providers"] = {provider: {"settings": settings}}
     return cfg
 
 
