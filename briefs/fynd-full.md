@@ -37,7 +37,7 @@ Web (the site in the phone's browser)
   all lower case, a longer password, scroll, go back, another button) until you get through.
 - Before you report that a setting does nothing, leave the screen it changes (back to the
   main screen), open that screen again and look. Many apps read settings only when a screen opens.
-- Budget: about 160 actions. This is an exhaustive feature pass: work through the whole
+- Budget: about 260 actions. Do not stop early: complete all 13 items, then write the full report. This is an exhaustive feature pass: work through the whole
   checklist below before writing the report. Stop earlier only if the app crashes twice,
   or after 4 different attempts on the same blocked step (note it and move to the next item).
 - Write everything under `results/<persona>/`. Nothing else.
@@ -112,3 +112,14 @@ done, blocked, or not found. Do not stop at the first screens.
 Watch especially: amounts and balances arithmetic, currency formatting (INR), date handling,
 text overflow at your font scale, dark mode contrast, keyboard covering buttons, back button
 behaviour, and any screen that loads forever.
+
+Minute-feature sweep (mandatory): open EVERY visible button, icon, menu, tab, chip,
+toggle, search field, filter, sort option, settings row, and overflow menu at least
+once. If a control opens a sheet or dialog, read it, try its primary action when safe
+under the guardrails, then close it. Keep a running list in your progress notes of
+every control opened, and before writing the report, re-scan each screen for any
+control not on that list and open it. Nothing is too small: empty states, help/info
+icons, badges, banners, pull-to-refresh, long-press menus, swipe actions on list
+rows, splits, automations, AI assistant, and back behaviour from every screen.
+The final report must cover every checklist item with a done/blocked/not-found verdict
+and screenshot references, even items where nothing was wrong.
