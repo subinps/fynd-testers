@@ -117,3 +117,13 @@ RESUME HERE. 7. Plan tab: budgets (create, edit, delete one), goals (create, con
 Watch especially: amounts and balances arithmetic, currency formatting (INR), date handling,
 text overflow at your font scale, dark mode contrast, keyboard covering buttons, back button
 behaviour, and any screen that loads forever.
+
+Minute-feature sweep (mandatory): within the remaining items, open EVERY visible
+button, icon, menu, tab, chip, toggle, search field, filter, sort option, settings
+row, and overflow menu at least once. If a control opens a sheet or dialog, read it,
+try its primary action when safe under the guardrails, then close it. Keep a running
+list in your progress notes of every control you opened, and before writing the
+report, re-scan each remaining screen for any control not on that list and open it.
+Nothing is too small to check: empty states, help/info icons, badges, banners,
+hover/long-press menus, swipe actions on list rows, and browser-back behaviour
+from every screen.
